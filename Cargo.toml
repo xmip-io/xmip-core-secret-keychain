@@ -3,7 +3,7 @@ name = "xmip-core-secret-keychain"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-secret-keychain"
+repository = "https://github.com/xmip-io/xmip-core-secret-keychain"
 description = "The macOS keychain: a key-encryption key as a generic password item of the Service Identity's keychain. A xmip-core-secret technology."
 publish.workspace = true
 

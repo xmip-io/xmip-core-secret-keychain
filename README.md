@@ -1,7 +1,7 @@
 # xmip-core-secret-keychain
 
 The macOS keychain as the key home's store (ADR-0063 clause 4). A technology
-of [xmip-core-secret](https://github.com/IlleNilsson/xmip-core-secret).
+of [xmip-core-secret](https://github.com/xmip-io/xmip-core-secret).
 
 A key-encryption key is thirty-two random bytes kept as a generic password
 item of the Service Identity's keychain: the service is the one
@@ -21,4 +21,4 @@ crate builds there as the empty crate it is on those platforms, and its
 macOS code and tests (a key wraps and unwraps through the keychain, a missing
 key is refused) wait for a macOS machine. ADR-0015 clause 7 makes macOS a
 development target. The workflow is manual-only and calls the versioned
-shared workflow at `IlleNilsson/.github@v1`.
+shared workflow at `xmip-io/.github@v1`.
