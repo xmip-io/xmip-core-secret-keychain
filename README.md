@@ -16,9 +16,15 @@ keeps `unsafe_code = "forbid"`. On other platforms the crate is empty.
 
 ## Verification
 
-**Not run on macOS.** The estate's machines are Windows and AlmaLinux; the
-crate builds there as the empty crate it is on those platforms, and its
-macOS code and tests (a key wraps and unwraps through the keychain, a missing
-key is refused) wait for a macOS machine. ADR-0015 clause 7 makes macOS a
-development target. The workflow is manual-only and calls the versioned
-shared workflow at `xmip-io/.github@v1`.
+Run on the macOS 15 test computer over ssh (2026-12-06), where nobody is
+logged in at the screen and the login keychain is locked: the keychain
+refuses a key's making with `errSecInteractionNotAllowed`, which this crate
+says in words, *keychain: locked; the login keychain opens only when its
+owner logs in at this Mac's screen, and a process started over ssh or as a
+launchd daemon has no login session*. Each test asks first whether the
+keychain keeps a key (`KeyStore::reached`) and, refused so, says SKIPPED in
+those words; the round trips themselves, a key wrapped and unwrapped and a
+missing key refused, wait for a run inside a login session (open problem
+226). Elsewhere the crate builds as the empty crate it is. ADR-0015 clause 7
+makes macOS a development target. The workflow is manual-only and calls the
+versioned shared workflow at `xmip-io/.github@v1`.

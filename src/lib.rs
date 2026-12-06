@@ -27,6 +27,25 @@ use zeroize::Zeroizing;
 #[cfg(target_os = "macos")]
 const ITEM_NOT_FOUND: i32 = -25300;
 
+/// `errSecInteractionNotAllowed`: the keychain is locked, and nobody may be
+/// asked to unlock it.
+#[cfg(target_os = "macos")]
+const INTERACTION_NOT_ALLOWED: i32 = -25308;
+
+/// The keychain's refusal in words an operator acts on: a locked keychain
+/// is said to be locked, and why it is (open problem 226).
+#[cfg(target_os = "macos")]
+fn refused(error: security_framework::base::Error) -> SecretError {
+    if error.code() == INTERACTION_NOT_ALLOWED {
+        return SecretError::store(format!(
+            "keychain: locked; the login keychain opens only when its owner logs in at this \
+             Mac's screen, and a process started over ssh or as a launchd daemon has no \
+             login session ({error})"
+        ));
+    }
+    SecretError::store(format!("keychain: {error}"))
+}
+
 /// Key-encryption keys as generic password items under one service.
 #[cfg(target_os = "macos")]
 pub struct Keychain {
@@ -57,7 +76,7 @@ impl KekHolder for Keychain {
         match get_generic_password(&self.service, name.as_str()) {
             Ok(key) => Ok(Some(Zeroizing::new(key))),
             Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
-            Err(error) => Err(SecretError::store(format!("keychain: {error}"))),
+            Err(error) => Err(refused(error)),
         }
     }
 
@@ -70,8 +89,7 @@ impl KekHolder for Keychain {
                 self.service
             )));
         }
-        set_generic_password(&self.service, name.as_str(), material)
-            .map_err(|error| SecretError::store(format!("keychain: {error}")))
+        set_generic_password(&self.service, name.as_str(), material).map_err(refused)
     }
 }
 
@@ -81,24 +99,59 @@ mod tests {
     use secret::{DataKey, Held, KeyStore};
     use std::assert_matches;
 
+    use security_framework::passwords::delete_generic_password;
+
+    /// The service the tests keep their keys under, apart from a node's.
+    const SERVICE: &str = "Xmip test";
+
     fn name(text: &str) -> KekName {
         KekName::new(&format!("{text}-{}", std::process::id())).expect("name")
     }
 
+    /// Whether the keychain keeps a key for this process, the key `probe`
+    /// made and taken away again: over ssh, or under launchd, nobody is
+    /// logged in at the screen and it is locked, which is said in words; the
+    /// round trips then wait for a login there (open problem 226).
+    fn open(store: &Held<Keychain>, probe: &str) -> bool {
+        let kek = name(probe);
+        let reached = store.reached(&kek);
+        let _ = delete_generic_password(SERVICE, kek.as_str());
+        match reached {
+            Ok(()) => true,
+            Err(SecretError::Store { reason }) if reason.starts_with("keychain: locked; ") => {
+                assert!(reason.contains("logs in at this Mac's screen"), "{reason}");
+                eprintln!("SKIPPED: the keychain's round trip, {reason}");
+                false
+            }
+            Err(other) => panic!("the keychain refused: {other}"),
+        }
+    }
+
     #[test]
     fn a_key_wraps_and_unwraps_through_the_keychain() {
-        let store = Held::new(Keychain::new("Xmip test"));
+        let store = Held::new(Keychain::new(SERVICE));
+        if !open(&store, "reached-round") {
+            return;
+        }
         let kek = name("round");
         let key = DataKey::generate();
         let wrapped = store.wrap(&kek, &key).expect("wrapped");
-        let back = store.unwrap(&kek, &wrapped).expect("unwrapped");
+        let back = store.unwrap(&kek, &wrapped);
+        let _ = delete_generic_password(SERVICE, kek.as_str());
         let sealed = key.seal(b"a", b"payload").expect("sealed");
-        assert_eq!(back.open(b"a", &sealed).expect("opened"), b"payload");
+        let opened = back
+            .expect("unwrapped")
+            .open(b"a", &sealed)
+            .expect("opened");
+        assert_eq!(opened, b"payload");
     }
 
     #[test]
     fn a_missing_key_is_refused_by_name() {
-        let store = Held::new(Keychain::new("Xmip test"));
+        let store = Held::new(Keychain::new(SERVICE));
+        if !open(&store, "reached-absent") {
+            return;
+        }
         assert_matches!(
             store.unwrap(&name("absent"), &[0; 60]),
             Err(SecretError::MissingKek { .. })
