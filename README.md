@@ -3,6 +3,12 @@
 The macOS keychain as the key home's store (ADR-0063 clause 4). A technology
 of [xmip-core-secret](https://github.com/xmip-io/xmip-core-secret).
 
+A node takes it where its `[store]` names it, `key_store =
+"xmip-core-secret-keychain"`, and runs inside its owner's login session. A
+node's default on macOS is the private file, as on every Unix: a node
+started as a launchd daemon or over ssh has no login session, and the
+keychain does not open to it (ADR-0063, amendment 2026-12-06).
+
 A key-encryption key is thirty-two random bytes kept as a generic password
 item of the Service Identity's keychain: the service is the one
 `Keychain::new` is given (`Xmip` by convention), the account is the key's
