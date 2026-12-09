@@ -48,6 +48,7 @@ fn refused(error: security_framework::base::Error) -> SecretError {
 
 /// Key-encryption keys as generic password items under one service.
 #[cfg(target_os = "macos")]
+#[derive(Debug)]
 pub struct Keychain {
     service: String,
 }
@@ -105,7 +106,18 @@ mod tests {
     const SERVICE: &str = "Xmip test";
 
     fn name(text: &str) -> KekName {
-        KekName::new(&format!("{text}-{}", std::process::id())).expect("name")
+        KekName::new(&format!("{text}-{}", std::process::id()))
+            .expect("the key's name should be valid")
+    }
+
+    /// The test's key `kek` taken out of the keychain again, where it is
+    /// there.
+    fn removed(kek: &KekName) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a key the test never made is not there to remove"
+        )]
+        let _ = delete_generic_password(SERVICE, kek.as_str());
     }
 
     /// Whether the keychain keeps a key for this process, the key `probe`
@@ -115,7 +127,7 @@ mod tests {
     fn open(store: &Held<Keychain>, probe: &str) -> bool {
         let kek = name(probe);
         let reached = store.reached(&kek);
-        let _ = delete_generic_password(SERVICE, kek.as_str());
+        removed(&kek);
         match reached {
             Ok(()) => true,
             Err(SecretError::Store { reason }) if reason.starts_with("keychain: locked; ") => {
@@ -135,14 +147,16 @@ mod tests {
         }
         let kek = name("round");
         let key = DataKey::generate();
-        let wrapped = store.wrap(&kek, &key).expect("wrapped");
+        let wrapped = store.wrap(&kek, &key).expect("the key should be wrapped");
         let back = store.unwrap(&kek, &wrapped);
-        let _ = delete_generic_password(SERVICE, kek.as_str());
-        let sealed = key.seal(b"a", b"payload").expect("sealed");
+        removed(&kek);
+        let sealed = key
+            .seal(b"a", b"payload")
+            .expect("the text should be sealed");
         let opened = back
-            .expect("unwrapped")
+            .expect("the wrapped key should unwrap")
             .open(b"a", &sealed)
-            .expect("opened");
+            .expect("the sealed text should open");
         assert_eq!(opened, b"payload");
     }
 
